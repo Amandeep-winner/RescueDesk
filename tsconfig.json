@@ -1,1 +1,12 @@
-{"compilerOptions":{"target":"ES2023","moduleResolution":"Bundler","module":"ESNext","types":["@cloudflare/workers-types"],"strict":true,"skipLibCheck":true,"noEmit":true},"include":["src"]}
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "moduleResolution": "Bundler",
+    "module": "ESNext",
+    "types": ["@cloudflare/workers-types", "node"],
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["src"]
+}

@@ -7,10 +7,12 @@
     "test": "vitest run",
     "check": "tsc --noEmit",
     "build": "wrangler deploy --dry-run",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "eval": "vitest run src/replay.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",
+    "@types/node": "^26.6.12",
     "prettier": "^3.10.3",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2",

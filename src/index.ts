@@ -10,7 +10,9 @@ import { opening, say } from "./copy";
 import { turn, stop, promiseTerms, type Dialog } from "./agent";
 import { followup, interval } from "./jobs";
 
+import { greeting, permitted, policy } from "./policy";
 interface Env {
+  FOLLOWUP_SECONDS?: string;
   DESK: DurableObjectNamespace<Desk>;
   TMS_API_KEY: string;
   EVAL_ENABLED: string;
@@ -215,11 +217,16 @@ export class Desk extends DurableObject<Env> {
       .toArray()[0];
     if (row) return JSON.parse(row.data);
   }
+  private get followupMs() {
+    return Number(this.env.FOLLOWUP_SECONDS) * 1000 || interval;
+  }
   private save(c: Case) {
     this.summaries = undefined;
     const due =
       c.retry ??
-      (c.status === "Waiting" ? (c.reminded ?? c.opened) + interval : null);
+      (c.status === "Waiting"
+        ? (c.reminded ?? c.opened) + this.followupMs
+        : null);
     this.sql.exec(
       "INSERT INTO cases VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET updated=excluded.updated,due=excluded.due,summary=excluded.summary,data=excluded.data",
       c.id,
@@ -261,8 +268,14 @@ export class Desk extends DurableObject<Env> {
       fields: {},
     };
     add(c, "event", "NDR received from TMS");
-    if (!this.blocked(c)) add(c, "agent", opening(c.lang, c.reason, c.brand));
-    else c.status = "Opted out";
+    if (this.blocked(c)) c.status = "Opted out";
+    else if (!permitted(policy(c.brand), c.lang)) c.status = "Needs ops";
+    else
+      add(
+        c,
+        "agent",
+        greeting(c.brand, c.lang) + opening(c.lang, c.reason, c.brand),
+      );
     this.save(c);
     return c;
   }
@@ -334,6 +347,19 @@ export class Desk extends DurableObject<Env> {
         add(c, "event", ok ? "PIN serviceable" : "PIN outside service area");
         return ok;
       });
+      if (
+        !permitted(
+          policy(c.brand),
+          c.lang,
+          r.write?.action ?? c.proposal?.action,
+        )
+      ) {
+        delete c.proposal;
+        c.status = "Needs ops";
+        add(c, "event", "Brand policy requires operator review");
+        this.save(c);
+        return;
+      }
       if (r.write) {
         if (opt) add(c, "agent", r.text);
         c.pending = r.write;
@@ -378,7 +404,7 @@ export class Desk extends DurableObject<Env> {
   async alarm() {
     const key = this.kv.get<string>("key");
     const api = this.client(key ?? this.env.TMS_API_KEY);
-    if (!key && (this.kv.get<number>("poll") ?? 0) <= Date.now()) {
+    if (!key && (this.kv.get<number>("poll") ?? Infinity) <= Date.now()) {
       try {
         await this.poll(api);
       } catch {
@@ -400,7 +426,10 @@ export class Desk extends DurableObject<Env> {
         }
         if (c.status !== "Waiting") return;
         if (this.blocked(c)) c.status = "Opted out";
-        else if (followup(c.opened, Date.now(), c.reminded) === "reminder") {
+        else if (
+          followup(c.opened, Date.now(), c.reminded, this.followupMs) ===
+          "reminder"
+        ) {
           c.reminded = Date.now();
           add(c, "agent", say(c.lang, "reminder"));
         } else {

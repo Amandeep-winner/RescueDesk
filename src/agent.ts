@@ -52,7 +52,7 @@ function validDate(d: string, now: number) {
 function parseDate(s: string, now: number) {
   const exact = s.match(/\d{4}-\d\d-\d\d/)?.[0];
   if (exact) return exact;
-  const offset = /day after tomorrow|parso|परस|மறுநா/.test(s)
+  const offset = /day after(?: tomorrow)?|parso|परस|மறுநா/.test(s)
     ? 2
     : /tomorrow|tmrw|tmr|\bkal\b|कल|நாளை/.test(s)
       ? 1
@@ -113,7 +113,14 @@ export async function turn(
   serves: (pin: string) => Promise<boolean>,
   now = Date.now(),
 ): Promise<Reply> {
-  const s = raw.trim().toLowerCase().replace(/[’]/g, "'");
+  const original = raw.trim().toLowerCase().replace(/[’]/g, "'");
+  const s = original
+    .replace(
+      /\b(?:do not want|don't want|refuse|don't need|no|not)(?: to)?(?: pay)? (?:online|prepaid|upi|cash)(?: payment)?\b/g,
+      " ",
+    )
+    .replace(/(?:online|upi|prepaid|cash) nahi(?: chahiye)?/g, " ")
+    .replace(/\bnot (?:tomorrow|today|morning|afternoon|evening)\b/g, " ");
   d.lang = language(s, d.lang);
   const reply = (outcome: Phrase, write?: Operation): Reply => ({
     outcome,
@@ -127,7 +134,7 @@ export async function turn(
       text: say(d.lang, "confirm") + " · " + summary(d, d.proposal) + "?",
     };
   };
-  if (stop(s))
+  if (stop(original))
     return reply("opt_out", {
       action: "opt-out",
       body: {},
@@ -147,7 +154,7 @@ export async function turn(
   if (
     prior &&
     /^(?:yes|yep|yeah|ok(?:ay)?|correct|sure|confirm(?:ed)?|please do|go ahead|do it|haa?n|ji|हाँ|हां|जी|ठीक है|ஆம்|சரி)(?:[,\s]+(?:correct|please|confirm|sahi hai|kar do|ji|सही है|சரி|go ahead|that works|do it))*[.!।\s]*$/i.test(
-      s,
+      original,
     )
   ) {
     if (prior.action === "reattempt" && !validDate(prior.body.date, now)) {
@@ -165,7 +172,7 @@ export async function turn(
     return reply("redirect");
   }
   if (
-    /cancel|return (?:it|this|my)|never ordered|did(?:n't| not) order|not ordered|don't want|do not want|refuse|nahi chahiye|wapas|order.*nahi kiya|नहीं चाहिए|वापस|रद्द|ऑर्डर नहीं|வேண்டாம்|ரத்து|திருப்பி|ஆர்டர் செய்யவில்லை/.test(
+    /cancel|^return$|return (?:it|this|my)|never ordered|did(?:n't| not) order|not ordered|don't want|do not want|refuse|nahi chahiye|wapas|order.*nahi kiya|नहीं चाहिए|वापस|रद्द|ऑर्डर नहीं|வேண்டாம்|ரத்து|திருப்பி|ஆர்டர் செய்யவில்லை/.test(
       s,
     )
   )
@@ -178,13 +185,33 @@ export async function turn(
   if (/cricket|match|मैच|மேட்ச்|recommend|phone batao/.test(s))
     return reply("redirect");
   const date = parseDate(s, now);
+  const choices = [
+    /morning|subah|सुबह|காலை/,
+    /afternoon|noon|dop[ae]har|दोपहर|மதியம்/,
+    /evening|sha?am|शाम|மாலை/,
+  ];
+  if (choices.filter((pattern) => pattern.test(s)).length > 1) {
+    if (date && validDate(date, now)) d.fields.date = date;
+    delete d.fields.slot;
+    return reply("slot");
+  }
+  const clock = s.match(/\b(1[0-2]|[1-9])(?::[0-5]\d)?\s*(am|pm)\b/);
+  const hour = clock
+    ? (Number(clock[1]) % 12) + (clock[2] === "pm" ? 12 : 0)
+    : undefined;
   const slot = /morning|subah|सुबह|காலை/.test(s)
     ? "morning"
     : /afternoon|noon|dop[ae]har|दोपहर|மதியம்/.test(s)
       ? "afternoon"
       : /evening|sha?am|शाम|மாலை/.test(s)
         ? "evening"
-        : undefined;
+        : hour === undefined || hour < 7 || hour > 21
+          ? undefined
+          : hour < 12
+            ? "morning"
+            : hour < 17
+              ? "afternoon"
+              : "evening";
   const f = d.fields;
   if (
     /address|pincode|landmark|पता|முகவரி|house |flat |plot |\b\d{5,7}\b/.test(
@@ -215,6 +242,8 @@ export async function turn(
     d.collect = "slot";
     if (slot) f.slot = slot;
     if (date) f.date = date;
+    else if (/next week|next month|yesterday|in \d+ days|last week/.test(s))
+      delete f.date;
     if (!f.date || !validDate(f.date, now)) {
       delete f.date;
       return reply("day");

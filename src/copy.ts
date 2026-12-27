@@ -1,5 +1,11 @@
 import type { Language } from "./tms";
 const phrases = {
+  sent: [
+    "Payment link requested. Payment is still pending.",
+    "Payment link request ho gayi. Payment abhi baaki hai.",
+    "भुगतान लिंक का अनुरोध भेजा गया। भुगतान अभी बाकी है।",
+    "கட்டண இணைப்பு கோரப்பட்டது. கட்டணம் இன்னும் நிலுவையில் உள்ளது.",
+  ],
   CUSTOMER_NOT_REACHABLE: [
     "We missed you on our delivery run. What day and time should we try again?",
     "Delivery ke waqt aapse baat nahi ho paayi. Kis din aur kis waqt aayein?",

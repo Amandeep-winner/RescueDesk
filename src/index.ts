@@ -506,7 +506,10 @@ export class Desk extends DurableObject<Env> {
       const headers = {
         "Cache-Control": "private, no-store",
         ETag: this.inboxTag,
+        "X-Inbox-Version": this.inboxTag,
       };
+      if (req.headers.get("X-Inbox-Version") === this.inboxTag)
+        return new Response(null, { status: 204, headers });
       if (req.headers.get("If-None-Match") === this.inboxTag) {
         return new Response(null, { status: 304, headers });
       }

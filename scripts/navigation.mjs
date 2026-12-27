@@ -59,12 +59,12 @@ try {
   );
   for (let i = 0; i < 4; i++) {
     const first = await page.request.get(base + "/api/cases");
-    const tag = first.headers().etag;
+    const tag = first.headers()["x-inbox-version"];
     assert.ok(tag);
     const check = await page.request.get(base + "/api/cases", {
-      headers: { "If-None-Match": tag },
+      headers: { "X-Inbox-Version": tag },
     });
-    if (check.status() === 304) {
+    if (check.status() === 204) {
       assert.equal((await check.body()).length, 0);
       console.log(
         "PASS unchanged inbox",

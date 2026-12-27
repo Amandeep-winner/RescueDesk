@@ -103,10 +103,10 @@ async function api(path, body) {
           body: JSON.stringify(body),
         }
       : inbox && inboxTag
-        ? { headers: { "If-None-Match": inboxTag } }
+        ? { headers: { "X-Inbox-Version": inboxTag } }
         : {},
   );
-  if (inbox && response.status === 304) return null;
+  if (inbox && response.status === 204) return null;
   if (!response.ok)
     throw Error(
       response.status === 429
@@ -118,7 +118,7 @@ async function api(path, body) {
             : "Unable to reach the service. Please retry.",
     );
   const data = await response.json();
-  if (inbox) return { data, tag: response.headers.get("ETag") };
+  if (inbox) return { data, tag: response.headers.get("X-Inbox-Version") };
   return data;
 }
 const cards = [

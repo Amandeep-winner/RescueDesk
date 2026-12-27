@@ -27,6 +27,14 @@ The first PIN is intentionally too short.
 Older cases can be waiting for a human after the one-reminder window.
 Use a fresh demo for an unattended session.
 
+## Desk shortcuts
+
+Hover over a control or focus it with the keyboard for a short explanation.
+Select a metric to filter the queue or open the detailed report.
+Press `/` to search, Enter to open the first match, the up and down arrows to change cases, `N` for a demo, `M` for metrics and `?` for shortcuts.
+Animations follow the device's reduced-motion preference.
+Unchanged inbox requests use conditional HTTP responses to preserve focus and avoid transferring the queue again.
+
 ## Setup
 
 Use Node.js 24, npm and an internet connection.
@@ -59,6 +67,7 @@ npm test
 npm run build
 npm run eval
 node scripts/browser.mjs http://127.0.0.1:8787
+node scripts/navigation.mjs http://127.0.0.1:8787
 node scripts/smoke.mjs http://127.0.0.1:8787
 ```
 

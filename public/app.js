@@ -22,12 +22,12 @@ const esc = (s) =>
         c
       ],
   );
-const time = (t) =>
-  new Date(t).toLocaleTimeString("en-IN", {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Asia/Kolkata",
-  });
+const timeFormatter = new Intl.DateTimeFormat("en-IN", {
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Asia/Kolkata",
+});
+const time = (t) => timeFormatter.format(t);
 const stamp = (t) =>
   new Date(t).toLocaleString("en-IN", {
     day: "numeric",
@@ -60,7 +60,9 @@ const pill = (s) =>
   '">' +
   esc(s) +
   "</span>";
-let rows = [],
+let filtered = [],
+  inboxTag,
+  rows = [],
   selected = guest,
   detail,
   limit = 60,
@@ -91,6 +93,7 @@ function notice(message) {
   noticeTimer = setTimeout(() => ($("notice").hidden = true), 5000);
 }
 async function api(path, body) {
+  const inbox = path === "cases" && !body;
   const response = await fetch(
     "/api/" + path,
     body
@@ -99,8 +102,11 @@ async function api(path, body) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         }
-      : {},
+      : inbox && inboxTag
+        ? { headers: { "If-None-Match": inboxTag } }
+        : {},
   );
+  if (inbox && response.status === 304) return null;
   if (!response.ok)
     throw Error(
       response.status === 429
@@ -111,8 +117,37 @@ async function api(path, body) {
             ? "Conversation unavailable. Open a new demo from the desk."
             : "Unable to reach the service. Please retry.",
     );
-  return response.json();
+  const data = await response.json();
+  if (inbox) return { data, tag: response.headers.get("ETag") };
+  return data;
 }
+const cards = [
+  [
+    "",
+    "Show all shipments and clear filters",
+    "M3 7l9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5M12 12v10M8 5l9 5",
+  ],
+  [
+    "Contacted",
+    "Show cases where a customer replied",
+    "M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 1-2M8 9h9M8 13h5",
+  ],
+  [
+    "Rescued",
+    "Show confirmed address changes and reattempts",
+    "M21 12a9 9 0 1 1-4-7.5M8 11l4 4 10-11",
+  ],
+  [
+    "Needs ops",
+    "Show cases waiting for a human operator",
+    "M3 14v-2a9 9 0 0 1 18 0v4q0 5-6 5h-3M3 12h4v6H5q-2 0-2-2zM21 12h-4v6h3",
+  ],
+  [
+    null,
+    "View resolution times and full pilot metrics",
+    "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l4 2",
+  ],
+];
 function metrics() {
   const n = rows.length;
   const counts = (s) => rows.filter((c) => c.status === s).length;
@@ -131,16 +166,44 @@ function metrics() {
   const items = {
     "Total cases": n.toLocaleString("en-IN"),
     Contacted: rows.filter((c) => c.answered).length,
-    "Rescue rate": n ? ((100 * rescued) / n).toFixed(1) + "%" : "N/A",
+    "Rescue rate": n
+      ? rescued > 0 && rescued / n < 0.001
+        ? "<0.1%"
+        : ((100 * rescued) / n).toFixed(1) + "%"
+      : "N/A",
     "Needs ops": counts("Needs ops"),
     "Median resolution": median,
   };
-  $("metrics").innerHTML = Object.entries(items)
-    .map(
-      ([k, v]) =>
-        '<div class="metric"><span>' + k + "</span><b>" + v + "</b></div>",
-    )
-    .join("");
+  Object.entries(items).forEach(([label, value], i) => {
+    let card = $("metrics").children[i];
+    if (!card) {
+      const [status, hint, path] = cards[i];
+      card = document.createElement("button");
+      card.className = "metric";
+      card.dataset.hint = hint;
+      card.innerHTML =
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' +
+        path +
+        '"/></svg><span>' +
+        label +
+        "</span><b></b>";
+      card.onclick = () => {
+        if (status === null) return modal(false);
+        $("search").value = "";
+        $("reason").value = "";
+        $("status").value = status;
+        applyFilters();
+        if (filtered.length && !matchMedia("(max-width:760px)").matches)
+          choose(filtered[0].id, false);
+      };
+      $("metrics").append(card);
+    }
+    const count = card.querySelector("b");
+    if (count.textContent !== String(value)) {
+      count.textContent = value;
+      flash(count);
+    }
+  });
   $("stats").innerHTML =
     Object.entries({
       ...items,
@@ -157,10 +220,21 @@ function metrics() {
 }
 function list() {
   const query = $("search").value.toLowerCase().trim();
-  const filtered = rows.filter(
+  const status = $("status").value,
+    reason = $("reason").value;
+  const focusId = document.activeElement?.dataset.id;
+  Array.from($("metrics").children).forEach((card, i) => {
+    if (cards[i][0] !== null)
+      card.setAttribute(
+        "aria-pressed",
+        String(!query && !reason && status === cards[i][0]),
+      );
+  });
+  filtered = rows.filter(
     (c) =>
-      (!$("status").value || $("status").value === c.status) &&
-      (!$("reason").value || $("reason").value === c.reason) &&
+      (!status ||
+        (status === "Contacted" ? c.answered : status === c.status)) &&
+      (!reason || reason === c.reason) &&
       (c.awb + " " + c.brand).toLowerCase().includes(query),
   );
   $("total").textContent = filtered.length.toLocaleString("en-IN");
@@ -171,6 +245,8 @@ function list() {
         (c) =>
           '<button class="item ' +
           (selected === c.id ? "selected" : "") +
+          '" aria-current="' +
+          String(c.id === selected) +
           '" data-id="' +
           esc(c.id) +
           '"><div class="row"><strong>' +
@@ -189,9 +265,25 @@ function list() {
       (filtered.length > limit
         ? '<button class="item" id="more">Load more ↓</button>'
         : "") || '<p class="empty">No cases match these filters.</p>';
+  if (focusId)
+    $("list")
+      .querySelector(`[data-id="${CSS.escape(focusId)}"]`)
+      ?.focus({ preventScroll: true });
+}
+function flash(el) {
+  if (el && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+    el.animate(
+      [
+        { opacity: 0.35, transform: "translateY(5px)" },
+        { opacity: 1, transform: "none" },
+      ],
+      { duration: 200, easing: "ease-out" },
+    );
 }
 function render(c) {
-  if (c.id !== selected) return;
+  if (c.id !== selected || (detail?.id === c.id && c.updated < detail.updated))
+    return;
+  setBusy(false);
   if (
     detail?.id === c.id &&
     detail.updated === c.updated &&
@@ -261,6 +353,8 @@ function render(c) {
       )
       .join("");
   if (scroll) messages.scrollTop = messages.scrollHeight;
+  flash(changed ? messages : messages.lastElementChild);
+  flash(changed ? $("facts") : $("events").lastElementChild);
   const human = c.status === "Human",
     ended = finalStates.includes(c.status) || c.status === "Pending";
   $("control").hidden = !!guest && !ended;
@@ -292,12 +386,23 @@ async function refresh() {
     if (!guest) {
       const next = await api("cases");
       if (seq !== revision) return;
-      rows = next;
-      selected ??= rows[0]?.id;
-      metrics();
-      list();
+      if (next) {
+        rows = next.data;
+        inboxTag = next.tag;
+        selected ??= rows[0]?.id;
+        metrics();
+        list();
+      }
+      const current = rows.find((c) => c.id === selected);
+      if (
+        selected &&
+        (detail?.id !== selected ||
+          current?.updated !== detail.updated ||
+          current?.status !== detail.status)
+      )
+        render(await api("cases/" + selected));
     }
-    if (selected) render(await api("cases/" + selected));
+    if (guest) render(await api("cases/" + selected));
     $("connection").textContent = "Live · Sandbox";
     $("connection").className = "pill good";
   } catch (e) {
@@ -308,15 +413,35 @@ async function refresh() {
     loading = false;
   }
 }
-async function choose(id) {
+function setBusy(busy) {
+  for (const node of document.querySelectorAll(".chat,.evidence")) {
+    node.setAttribute("aria-busy", String(busy));
+    node.inert = busy;
+  }
+}
+function markSelected() {
+  for (const el of $("list").querySelectorAll("[data-id]")) {
+    const active = el.dataset.id === selected;
+    el.classList.toggle("selected", active);
+    el.setAttribute("aria-current", String(active));
+  }
+}
+async function choose(id, open = true) {
   selected = id;
   revision++;
-  document.body.classList.add("selectedChat");
-  list();
+  if (open && matchMedia("(max-width:760px)").matches)
+    document.body.classList.add("selectedChat");
+  markSelected();
+  setBusy(id !== detail?.id);
   try {
     render(await api("cases/" + id));
   } catch (e) {
-    notice(e.message);
+    if (id === selected) {
+      selected = detail?.id;
+      setBusy(false);
+      markSelected();
+      notice(e.message);
+    }
   }
 }
 $("list").onclick = (e) => {
@@ -330,23 +455,88 @@ $("list").onclick = (e) => {
 $("back").onclick = () => document.body.classList.remove("selectedChat");
 $("details").onclick = () => document.body.classList.add("showdetails");
 $("closeDetails").onclick = () => document.body.classList.remove("showdetails");
-for (const id of ["status", "reason", "search"])
-  $(id).oninput = () => {
-    limit = 60;
-    list();
-    $("list").scrollTop = 0;
-  };
-$("reset").onclick = () => {
-  for (const id of ["status", "reason", "search"]) $(id).value = "";
+for (const id of ["status", "reason", "search"]) $(id).oninput = applyFilters;
+function applyFilters() {
   limit = 60;
   list();
+  $("list").scrollTop = 0;
+}
+$("reset").onclick = () => {
+  for (const id of ["status", "reason", "search"]) $(id).value = "";
+  applyFilters();
 };
 function modal(create) {
+  $("shortcuts").hidden = true;
   $("title").textContent = create ? "New demo" : "Pilot metrics";
   $("create").hidden = !create;
   $("stats").hidden = create;
   $("modal").showModal();
 }
+$("help").onclick = () => {
+  $("create").hidden = $("stats").hidden = true;
+  $("shortcuts").hidden = false;
+  $("title").textContent = "Keyboard shortcuts";
+  $("modal").showModal();
+};
+$("copy").onclick = async () => {
+  if (!detail) return;
+  try {
+    await navigator.clipboard.writeText(detail.awb);
+    notice("Tracking number copied");
+  } catch {
+    notice(detail.awb);
+  }
+};
+document.addEventListener("keydown", (e) => {
+  if (
+    guest ||
+    e.defaultPrevented ||
+    e.altKey ||
+    e.ctrlKey ||
+    e.metaKey ||
+    $("modal").open
+  )
+    return;
+  if (e.key === "Escape") {
+    if (document.body.classList.contains("showdetails"))
+      $("closeDetails").click();
+    else if (e.target.matches("input,select")) e.target.blur();
+    else $("back").click();
+    return;
+  }
+  if (document.body.classList.contains("showdetails")) return;
+  if (e.target === $("search") && e.key === "Enter" && filtered.length) {
+    choose(filtered[0].id);
+    return;
+  }
+  if (e.target.matches("input,select,textarea")) return;
+  const key = e.key.toLowerCase();
+  if (key === "/") {
+    e.preventDefault();
+    $("back").click();
+    $("search").focus();
+    $("search").select();
+  }
+  if (key === "n") $("new").click();
+  if (key === "m") $("report").click();
+  if (key === "?") $("help").click();
+  if (["ArrowDown", "ArrowUp"].includes(e.key) && filtered.length) {
+    e.preventDefault();
+    const i = filtered.findIndex((c) => c.id === selected);
+    const next = Math.max(
+      0,
+      Math.min(filtered.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)),
+    );
+    if (next >= limit) {
+      limit += 60;
+      list();
+    }
+    if (selected !== filtered[next].id) choose(filtered[next].id);
+    const el = $("list").querySelector(".selected");
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: "nearest" });
+  }
+});
 $("new").onclick = () => modal(true);
 $("report").onclick = () => modal(false);
 $("close").onclick = () => $("modal").close();
@@ -360,7 +550,7 @@ $("create").onsubmit = async (e) => {
       reason: $("newReason").value,
       lang: $("newLang").value,
     });
-    rows.unshift(c);
+    rows = [c, ...rows.filter((x) => x.id !== c.id)];
     $("reset").click();
     $("modal").close();
     $("list").scrollTop = 0;
@@ -376,6 +566,7 @@ $("create").onsubmit = async (e) => {
 };
 async function act(action, button, body = {}) {
   const id = detail.id;
+  if (id !== selected) return;
   button.disabled = true;
   try {
     await api("cases/" + id + "/" + action, body);

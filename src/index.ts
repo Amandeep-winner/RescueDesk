@@ -173,6 +173,7 @@ export class Desk extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
   private kv = this.ctx.storage.kv;
   private summaries?: string;
+  private inboxTag?: string;
   private locks = new Map<string, Promise<void>>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -222,6 +223,7 @@ export class Desk extends DurableObject<Env> {
   }
   private save(c: Case) {
     this.summaries = undefined;
+    this.inboxTag = undefined;
     const due =
       c.retry ??
       (c.status === "Waiting"
@@ -499,6 +501,15 @@ export class Desk extends DurableObject<Env> {
             await this.schedule();
           }
         });
+      // A new snapshot (including after an object restart) gets a fresh validator.
+      this.inboxTag ??= 'W/"' + crypto.randomUUID() + '"';
+      const headers = {
+        "Cache-Control": "private, no-store",
+        ETag: this.inboxTag,
+      };
+      if (req.headers.get("If-None-Match") === this.inboxTag) {
+        return new Response(null, { status: 304, headers });
+      }
       this.summaries ??=
         "[" +
         this.sql
@@ -511,8 +522,8 @@ export class Desk extends DurableObject<Env> {
         "]";
       return new Response(this.summaries, {
         headers: {
+          ...headers,
           "Content-Type": "application/json",
-          "Cache-Control": "no-store",
         },
       });
     }

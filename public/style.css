@@ -981,3 +981,22 @@ kbd {
     max-width: 94%;
   }
 }
+#budget {
+  padding: 14px;
+  background: #ecf8f3;
+  border-radius: 12px;
+}
+#spend {
+  width: 100%;
+  margin: 6px 0;
+}
+#estimate {
+  font-size: 13px;
+  color: var(--green);
+}
+.event:first-child:before {
+  box-shadow: 0 0 0 4px #ddf5ec;
+}
+.event:last-child:not(:first-child):before {
+  box-shadow: none;
+}

@@ -212,12 +212,27 @@ function metrics() {
       "Payment links sent": counts("Link sent"),
       Returns: counts("Returned"),
       "Opt-outs": counts("Opted out"),
-      "Variable cost / rescue": rescued ? "₹0.00" : "N/A",
+      "Sandbox AI + chat / rescue": rescued ? "₹0.00" : "N/A",
     })
       .map(([k, v]) => pair(k, v))
       .join("") +
     "<p>Contacted means a customer replied. Resolution time starts when the desk opens a case. Rescue rate counts confirmed reattempts and address fixes across all cases. Delivery remains unverified.</p><p>Local classification and simulated chat have zero per-message charges. Excludes infrastructure and operator time.</p>";
+  updateEstimate();
 }
+function updateEstimate() {
+  const fixes = rows.filter((c) => c.status === "Rescued").length;
+  const amount = $("spend").valueAsNumber;
+  const cost = amount / fixes;
+  $("estimate").textContent = !fixes
+    ? "No provisional rescues yet"
+    : !Number.isFinite(amount) || amount < 0
+      ? "Enter nonnegative pilot spend"
+      : "₹" +
+        cost.toFixed(2) +
+        " per provisional rescue · " +
+        (cost > 10 ? "Above ₹10 target" : "Within ₹10 target");
+}
+$("spend").oninput = updateEstimate;
 function list() {
   const query = $("search").value.toLowerCase().trim();
   const status = $("status").value,
@@ -306,6 +321,8 @@ function render(c) {
     pair("Language", languages[c.lang]) +
     pair("Attempt", stamp(c.attempted));
   $("events").innerHTML = c.entries
+    .slice()
+    .reverse()
     .map(
       (x) =>
         '<div class="event">' +
@@ -354,10 +371,11 @@ function render(c) {
       .join("");
   if (scroll) messages.scrollTop = messages.scrollHeight;
   flash(changed ? messages : messages.lastElementChild);
-  flash(changed ? $("facts") : $("events").lastElementChild);
+  flash(changed ? $("facts") : $("events").firstElementChild);
   const human = c.status === "Human",
     ended = finalStates.includes(c.status) || c.status === "Pending";
-  $("control").hidden = !!guest && !ended;
+  const waitingForOps = c.status === "Needs ops";
+  $("control").hidden = !!guest && !ended && !waitingForOps && !human;
   $("control").innerHTML = ended
     ? pill(c.status) +
       "<span>" +
@@ -366,7 +384,9 @@ function render(c) {
         : "Conversation complete") +
       "</span>"
     : guest
-      ? ""
+      ? human
+        ? "An operator has joined the chat."
+        : "Waiting for an operator. The assistant is paused."
       : "<span>" +
         (human
           ? "Automation paused"
@@ -470,10 +490,11 @@ function modal(create) {
   $("title").textContent = create ? "New demo" : "Pilot metrics";
   $("create").hidden = !create;
   $("stats").hidden = create;
+  $("budget").hidden = create;
   $("modal").showModal();
 }
 $("help").onclick = () => {
-  $("create").hidden = $("stats").hidden = true;
+  $("create").hidden = $("stats").hidden = $("budget").hidden = true;
   $("shortcuts").hidden = false;
   $("title").textContent = "Keyboard shortcuts";
   $("modal").showModal();

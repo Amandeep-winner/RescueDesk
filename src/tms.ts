@@ -32,6 +32,7 @@ export class Tms {
     private reserve: () => Promise<void>,
     private send: typeof fetch = (url, options) => fetch(url, options),
     private wait = delay,
+    private trace: (message: string) => void = () => {},
   ) {}
   private async request<T>(
     path: string,
@@ -61,12 +62,20 @@ export class Tms {
         );
         if (res.ok) return (await res.json()) as T;
       } catch {
-        /* timeout or lost response, retain the original operation */
+        // A truncated 2xx body is an uncertain result, even with a successful HTTP status.
+        res = undefined;
       }
       const status = res?.status ?? 503;
       if (status < 500 && status !== 429 && status !== 408)
         throw new Failure(status);
       if (attempt === 3) throw new Failure(status);
+      this.trace(
+        "TMS " +
+          (res ? String(status) : "response lost") +
+          " · retry " +
+          (attempt + 1) +
+          " of 3",
+      );
       const retry = res?.headers.get("Retry-After");
       const cooldown = retry
         ? Number(retry) * 1000 || Date.parse(retry) - Date.now() || 0
@@ -105,6 +114,7 @@ export class Tms {
     try {
       await this.request(path + "/" + op.action, op);
     } catch (error) {
+      this.trace("Checking TMS shipment state after an uncertain write");
       const state = await this.request<{
         status: string;
         next_attempt?: Record<string, string>;

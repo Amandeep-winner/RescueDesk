@@ -131,7 +131,10 @@
             <button id="closeDetails">Close</button>
           </div>
           <div id="facts"></div>
-          <h2>Activity</h2>
+          <div class="row">
+            <h2>Activity</h2>
+            <small>Latest first</small>
+          </div>
           <div id="events"></div>
         </aside>
       </section>
@@ -152,6 +155,18 @@
         ><button class="primary">Start conversation</button>
       </form>
       <div id="stats"></div>
+      <section id="budget" hidden>
+        <h2>Estimate pilot cost</h2>
+        <label
+          >Assumed total spend across all cases (₹)<input
+            id="spend"
+            type="number"
+            min="0"
+            step="0.01"
+            value="0"
+        /></label>
+        <output for="spend" id="estimate"></output>
+      </section>
       <div id="shortcuts" hidden>
         <p>Navigate the desk without leaving the keyboard.</p>
         <div class="pair">Search by AWB or brand <kbd>/</kbd></div>

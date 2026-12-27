@@ -196,21 +196,29 @@ export class Desk extends DurableObject<Env> {
       if (this.locks.get(key) === gate) this.locks.delete(key);
     }
   }
-  private client(key: string) {
-    return new Tms(key, async () => {
-      while (true) {
-        const times = (this.kv.get<number[]>("times") ?? []).filter(
-          (t) => t > Date.now() - 60000,
-        );
-        if (times.length < 30) {
-          this.kv.put("times", [...times, Date.now()]);
-          return;
+  private client(key: string, record?: Case) {
+    return new Tms(
+      key,
+      async () => {
+        while (true) {
+          const times = (this.kv.get<number[]>("times") ?? []).filter(
+            (t) => t > Date.now() - 60000,
+          );
+          if (times.length < 30) {
+            this.kv.put("times", [...times, Date.now()]);
+            return;
+          }
+          await new Promise((resolve) =>
+            setTimeout(resolve, Math.max(10, times[0] + 60010 - Date.now())),
+          );
         }
-        await new Promise((resolve) =>
-          setTimeout(resolve, Math.max(10, times[0] + 60010 - Date.now())),
-        );
-      }
-    });
+      },
+      undefined,
+      undefined,
+      (message) => {
+        if (record) add(record, "event", message);
+      },
+    );
   }
   private read(id: string): Case | undefined {
     const row = this.sql
@@ -250,9 +258,19 @@ export class Desk extends DurableObject<Env> {
     const identifier =
       String(s.customer.phone || s.awb) +
       (fixture ? ":" + s.customer.name?.trim().toLowerCase() : "");
-    const contact = await digest(
-      this.ctx.id.toString() + (synthetic ? "demo:" + s.ndr_id : identifier),
-    );
+    const legacy =
+      fixture && !synthetic
+        ? await digest(
+            this.ctx.id.toString() + String(s.customer.phone || s.awb),
+          )
+        : undefined;
+    const contact =
+      legacy && this.kv.get("stop:" + legacy)
+        ? legacy
+        : await digest(
+            this.ctx.id.toString() +
+              (synthetic ? "demo:" + s.ndr_id : identifier),
+          );
     const existing = this.sql
       .exec<{ id: string }>("SELECT id FROM cases WHERE ndr=?", s.ndr_id)
       .toArray()[0];
@@ -330,7 +348,15 @@ export class Desk extends DurableObject<Env> {
     c.resolved = Date.now();
     delete c.pending;
     delete c.retry;
-    add(c, "event", "TMS confirmed · " + op.action);
+    const receipt: Record<Operation["action"], string> = {
+      reattempt:
+        "Reattempt scheduled · " + op.body.date + " · " + op.body.slot + " IST",
+      address: "Address updated",
+      rto: "Return confirmed",
+      "payment-mode": "Payment link sent · payment pending",
+      "opt-out": "Opt-out recorded",
+    };
+    add(c, "event", "TMS confirmed · " + receipt[op.action]);
     if (!opted && !this.blocked(c))
       add(
         c,
@@ -359,6 +385,7 @@ export class Desk extends DurableObject<Env> {
       return;
     }
     try {
+      const previous = c.proposal;
       const r = await turn(c, text, async (pin) => {
         const ok = await api.serves(pin);
         add(c, "event", ok ? "PIN serviceable" : "PIN outside service area");
@@ -377,12 +404,31 @@ export class Desk extends DurableObject<Env> {
         this.save(c);
         return;
       }
+      if (!opt && this.blocked(c)) {
+        c.status = "Opted out";
+        delete c.proposal;
+        this.save(c);
+        return;
+      }
       if (r.write) {
+        add(
+          c,
+          "event",
+          opt ? "Customer opted out" : "Customer confirmed · " + r.write.action,
+        );
         if (opt) add(c, "agent", r.text);
         c.pending = r.write;
         await this.commit(c, api);
         return;
       }
+      if (c.proposal)
+        add(
+          c,
+          "event",
+          (previous ? "Proposal revised · " : "Awaiting confirmation · ") +
+            c.proposal.action,
+        );
+      if (r.outcome === "review") add(c, "event", "Handed to operations");
       c.status =
         r.outcome === "review"
           ? "Needs ops"
@@ -391,7 +437,10 @@ export class Desk extends DurableObject<Env> {
             : c.proposal
               ? "Confirming"
               : "Active";
-      if (c.status === "Closed") c.resolved = Date.now();
+      if (c.status === "Closed") {
+        c.resolved = Date.now();
+        add(c, "event", "Closed without a shipment change");
+      }
       add(c, "agent", r.text);
     } catch {
       c.status = "Needs ops";
@@ -438,7 +487,7 @@ export class Desk extends DurableObject<Env> {
       await this.exclusive(id, async () => {
         const c = this.read(id)!;
         if (c.pending && c.retry) {
-          await this.commit(c, api);
+          await this.commit(c, this.client(key ?? this.env.TMS_API_KEY, c));
           return;
         }
         if (c.status !== "Waiting") return;
@@ -448,6 +497,7 @@ export class Desk extends DurableObject<Env> {
           "reminder"
         ) {
           c.reminded = Date.now();
+          add(c, "event", "Single reminder sent");
           add(c, "agent", say(c.lang, "reminder"));
         } else {
           c.status = "Needs ops";
@@ -579,7 +629,8 @@ export class Desk extends DurableObject<Env> {
         const text = body.text;
         if (typeof text !== "string" || !text.trim() || text.length > 1200)
           return fail();
-        if (action === "messages") await this.deliver(c, text.trim(), api);
+        if (action === "messages")
+          await this.deliver(c, text.trim(), this.client(key, c));
         else {
           if (
             c.status !== "Human" ||

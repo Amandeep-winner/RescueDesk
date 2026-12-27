@@ -72,6 +72,11 @@ assert.equal(replies.flat().length, 1);
 const shipment = await booking.read();
 assert.equal(shipment.next_attempt.date, date);
 assert.equal(shipment.next_attempt.slot, "evening");
+assert.equal(
+  shipment.timeline.filter((e) => e.event === "REATTEMPT_SCHEDULED").length,
+  1,
+  "exactly one remote booking",
+);
 console.log("PASS booking and duplicate confirmation", shipment.status);
 const address = await start("ADDRESS_ISSUE", "ta");
 assert.match(
@@ -82,13 +87,24 @@ assert.match(
   )[0].text,
   /[\u0B80-\u0BFF]/,
 );
+assert.match((await address.send("111111"))[0].text, /சேவை இல்லை/);
+assert.equal(
+  (await address.read()).timeline.some((e) => e.event === "ADDRESS_UPDATED"),
+  false,
+);
 assert.ok((await address.send("560038"))[0].text.includes("Library"));
 await address.send("ஆம், சரி");
-assert.equal((await address.read()).address.pincode, "560038");
+const updated = await address.read();
+assert.equal(updated.address.pincode, "560038");
+assert.equal(updated.address.landmark, "Library");
+assert.equal(
+  updated.timeline.filter((e) => e.event === "ADDRESS_UPDATED").length,
+  1,
+);
 console.log("PASS Tamil PIN correction");
 const prepaid = await start("COD_NOT_READY", "en");
 await prepaid.send("Can I pay online?");
-await prepaid.send("yes");
+await prepaid.send("yes please do");
 assert.equal(
   (await prepaid.read()).payment_mode.toLowerCase(),
   "prepaid_pending",
@@ -96,11 +112,11 @@ assert.equal(
 console.log("PASS prepaid");
 const refusal = await start("CUSTOMER_REFUSED", "hi");
 await refusal.send("वापस भेजें");
-await refusal.send("हाँ");
+await refusal.send("जी हाँ");
 assert.match((await refusal.read()).status, /RTO/);
 console.log("PASS return");
 const opt = await start("FUTURE_DELIVERY_REQUESTED", "en");
-await opt.send("STOP");
+assert.equal((await opt.send("STOP please")).length, 1);
 assert.deepEqual(await opt.send("tomorrow morning"), []);
 assert.equal((await opt.read()).opted_out, true);
 console.log("PASS opt-out");

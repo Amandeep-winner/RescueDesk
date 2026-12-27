@@ -21,10 +21,14 @@ try {
   await desk.locator("#awb").filter({ hasText: /DLV/ }).waitFor();
   await screen(desk, "desk");
   await click(desk, "＋ New demo");
+  const fresh = desk.waitForResponse(
+    (r) => r.url() === base + "/api/demo" && r.request().method() === "POST",
+  );
   await click(desk, "Start conversation");
   await desk.locator("#modal").waitFor({ state: "hidden" });
-  await desk.waitForTimeout(500);
-  const awb = await desk.locator("#awb").innerText();
+  const { awb } = await (await fresh).json();
+  assert.ok(awb);
+  await desk.locator("#awb").filter({ hasText: awb }).waitFor();
   await desk.locator("#search").fill(awb);
   assert.equal(await desk.locator(".item").count(), 1);
   await click(desk, "Reset");
@@ -42,12 +46,31 @@ try {
     await p.getByText(text, { exact: true }).first().waitFor();
   };
   await send(chat, "Kal shaam ko bhej do");
-  await chat.locator(".message").nth(2).waitFor();
+  await chat
+    .locator(".message")
+    .filter({ hasText: "Confirm karein" })
+    .waitFor();
   await screen(chat, "chat");
   await click(desk, "Take over");
   await desk.locator("#send").waitFor();
+  const prior = await chat.locator(".message").count();
   await send(chat, "Actually I need help");
-  assert.equal(await chat.locator(".message").count(), 4);
+  assert.equal(await chat.locator(".message").count(), prior + 1);
+  const history = await (
+    await chat.request.get(
+      base + "/api/cases/" + new URL(chat.url()).searchParams.get("chat"),
+    )
+  ).json();
+  assert.equal(history.status, "Human");
+  assert.equal(history.entries.at(-1).role, "customer");
+  const lastTakeover = history.entries.findLastIndex(
+    (x) => x.role === "event" && x.text.includes("Operator joined"),
+  );
+  assert.ok(lastTakeover >= 0);
+  assert.equal(
+    history.entries.slice(lastTakeover + 1).some((x) => x.role === "agent"),
+    false,
+  );
   await send(desk, "I can help with your slot.");
   await chat.getByText("I can help with your slot.").waitFor();
   await screen(desk, "takeover");

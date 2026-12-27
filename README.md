@@ -1,6 +1,14 @@
 # RescueDesk
 
-[Open the live desk](https://rescuedesk.rescuedesk.workers.dev) · [Architecture](ARCHITECTURE.md) · [Discovery](docs/discovery.md) · [Release plan](docs/plan.md)
+## [▶ Open the live RescueDesk demo ↗](https://rescuedesk.rescuedesk.workers.dev/)
+
+> [!TIP]
+> **Judges can try the full workflow without a login.**
+> Open **New demo**, choose **Customer unreachable**, then select **Start conversation** and **Customer chat**.
+> Send `Tomorrow evening` (or `Day after tomorrow evening` if tomorrow is Sunday), check the proposed date, and reply `Yes`.
+> Switch back to the desk to see the confirmed TMS action under **Activity**.
+
+[Architecture](ARCHITECTURE.md) · [Discovery](docs/discovery.md) · [Release plan](docs/plan.md)
 
 RescueDesk helps Dellivery's operations desk recover failed cash-on-delivery shipments.
 Customers can request another attempt, repair an address, request a prepaid link, return a shipment or opt out.

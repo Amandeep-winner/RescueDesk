@@ -170,6 +170,7 @@ export default {
 export class Desk extends DurableObject<Env> {
   private sql = this.ctx.storage.sql;
   private kv = this.ctx.storage.kv;
+  private summaries?: string;
   private locks = new Map<string, Promise<void>>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -215,6 +216,7 @@ export class Desk extends DurableObject<Env> {
     if (row) return JSON.parse(row.data);
   }
   private save(c: Case) {
+    this.summaries = undefined;
     const due =
       c.retry ??
       (c.status === "Waiting" ? (c.reminded ?? c.opened) + interval : null);
@@ -232,9 +234,10 @@ export class Desk extends DurableObject<Env> {
   private blocked(c: Case) {
     return this.kv.get("stop:" + c.contact) === true;
   }
-  private async start(s: Shipment, prefix = "") {
+  private async start(s: Shipment, prefix = "", synthetic = false) {
     const contact = await digest(
-      this.ctx.id.toString() + String(s.customer.phone || s.awb),
+      this.ctx.id.toString() +
+        (synthetic ? "demo:" + s.ndr_id : String(s.customer.phone || s.awb)),
     );
     const existing = this.sql
       .exec<{ id: string }>("SELECT id FROM cases WHERE ndr=?", s.ndr_id)
@@ -271,6 +274,7 @@ export class Desk extends DurableObject<Env> {
     if (opted) this.kv.put("stop:" + c.contact, true);
     add(c, "event", "TMS request · " + op.action);
     this.save(c);
+    await this.schedule();
     await this.ctx.storage.sync();
     try {
       await api.apply(c.awb, op);
@@ -466,21 +470,33 @@ export class Desk extends DurableObject<Env> {
             await this.schedule();
           }
         });
-      return json(
+      this.summaries ??=
+        "[" +
         this.sql
           .exec<{ summary: string }>(
             "SELECT summary FROM cases ORDER BY updated DESC",
           )
           .toArray()
-          .map((x) => JSON.parse(x.summary)),
-      );
+          .map((x) => x.summary)
+          .join(",") +
+        "]";
+      return new Response(this.summaries, {
+        headers: {
+          "Content-Type": "application/json",
+          "Cache-Control": "no-store",
+        },
+      });
     }
     if (path === "/api/demo" && post) {
       if (!reasons.includes(body.reason) || !languages.includes(body.lang))
         return fail();
       if ((this.kv.get<number>("demo") ?? 0) > Date.now()) return fail(429);
       this.kv.put("demo", Date.now() + 4000);
-      const c = await this.start(await api.create(body.reason, body.lang));
+      const c = await this.start(
+        await api.create(body.reason, body.lang),
+        "",
+        true,
+      );
       await this.schedule();
       return json(overview(c));
     }

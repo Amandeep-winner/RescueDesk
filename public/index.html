@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#153e37" />
+    <title>RescueDesk · Delivery operations</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='none' stroke='%23028269' stroke-width='8'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="logo">
+        <svg viewBox="0 0 32 32" width="32" aria-hidden="true">
+          <circle
+            cx="16"
+            cy="16"
+            r="11"
+            stroke="#04a882"
+            stroke-width="8"
+            fill="none"
+          />
+          <path
+            stroke="#153e37"
+            stroke-width="8"
+            fill="none"
+            d="M9 7.5q7-5 14 0M9 24.5q7 5 14 0"
+          /></svg
+        >RescueDesk
+      </div>
+      <span class="divider"></span
+      ><span class="sub">Dellivery · Operations</span>
+      <div class="stretch"></div>
+      <span id="connection" class="pill">Connecting</span
+      ><button class="primary" id="new">＋ New demo</button>
+    </header>
+    <main>
+      <section class="intro">
+        <div>
+          <h1>Delivery recovery</h1>
+          <small>Cash on delivery · Pilot workspace</small>
+        </div>
+        <button id="report">View metrics ↗</button>
+      </section>
+      <section id="metrics" aria-label="Delivery metrics"></section>
+      <section class="workspace">
+        <aside class="queue">
+          <div class="filters">
+            <div class="row">
+              <h2>Inbox</h2>
+              <span id="total"></span>
+              <div class="stretch"></div>
+              <button id="reset">Reset</button>
+            </div>
+            <input
+              id="search"
+              placeholder="Search AWB or brand"
+              aria-label="Search AWB or brand"
+            />
+            <div class="row">
+              <select id="status" aria-label="Filter by status">
+                <option value="">All statuses</option></select
+              ><select id="reason" aria-label="Filter by reason">
+                <option value="">All reasons</option>
+              </select>
+            </div>
+          </div>
+          <div id="list">
+            <p class="empty">Fetching shipments from the TMS…</p>
+          </div>
+        </aside>
+        <section class="chat">
+          <div class="chathead">
+            <button id="back" aria-label="Back to inbox">‹</button
+            ><span class="avatar" id="avatar">D</span>
+            <div class="stretch">
+              <h2 id="brand">Conversation</h2>
+              <small id="awb"></small>
+            </div>
+            <button id="details">Details</button
+            ><a id="customer" target="_blank" rel="noopener">Customer chat ↗</a>
+          </div>
+          <div id="messages" aria-live="polite"></div>
+          <div class="compose">
+            <div id="control"></div>
+            <form id="send">
+              <input
+                autocomplete="off"
+                aria-label="Message"
+                maxlength="1200"
+                id="text"
+                placeholder="Type a message"
+                required
+              /><button class="primary">Send</button>
+            </form>
+          </div>
+        </section>
+        <aside class="evidence">
+          <div class="row">
+            <h2>Shipment</h2>
+            <div class="stretch"></div>
+            <button id="closeDetails">Close</button>
+          </div>
+          <div id="facts"></div>
+          <h2>Activity</h2>
+          <div id="events"></div>
+        </aside>
+      </section>
+    </main>
+    <dialog id="modal">
+      <div class="row">
+        <h2 id="title"></h2>
+        <div class="stretch"></div>
+        <button id="close" aria-label="Close">×</button>
+      </div>
+      <form id="create">
+        <p>
+          Start a fresh shipment in the Dellivery sandbox. Use fictional details
+          only.
+        </p>
+        <label>Failure reason<select id="newReason"></select></label
+        ><label>Customer language<select id="newLang"></select></label
+        ><button class="primary">Start conversation</button>
+      </form>
+      <div id="stats"></div>
+    </dialog>
+    <div id="notice" role="alert" hidden></div>
+  </body>
+</html>

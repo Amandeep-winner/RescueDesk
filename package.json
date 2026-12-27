@@ -8,7 +8,8 @@
     "check": "tsc --noEmit",
     "build": "wrangler deploy --dry-run",
     "deploy": "wrangler deploy",
-    "eval": "vitest run src/replay.test.ts"
+    "eval": "vitest run src/replay.test.ts --reporter=verbose",
+    "lint": "prettier --check src scripts public"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",

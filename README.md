@@ -53,6 +53,7 @@ The first sweep takes several minutes for approximately 40 pages.
 ## Verification
 
 ```sh
+npm run lint
 npm run check
 npm test
 npm run build

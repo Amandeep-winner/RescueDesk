@@ -16,3 +16,4 @@
 !/ARCHITECTURE.md
 !/scripts/
 !/scripts/*.mjs
+!/.gitattributes

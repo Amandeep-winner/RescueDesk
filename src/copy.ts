@@ -60,6 +60,24 @@ const phrases = {
     "डिलीवरी में क्या मदद चाहिए? नया समय, पता बदलना, ऑनलाइन भुगतान या वापसी?",
     "டெலிவரிக்கு என்ன உதவி வேண்டும்? புதிய நேரம், முகவரி மாற்றம், இணையவழி கட்டணம் அல்லது திருப்பி அனுப்புதல்?",
   ],
+  ask_pin: [
+    "What is the six-digit PIN for this address?",
+    "Is address ka 6 digit PIN batayein.",
+    "इस पते का छह अंकों का पिनकोड बताइए।",
+    "இந்த முகவரியின் ஆறு இலக்க அஞ்சல் குறியீட்டை அனுப்பவும்.",
+  ],
+  returned: [
+    "The return is confirmed. Thank you for letting us know.",
+    "Return confirm ho gaya. Batane ke liye dhanyavaad.",
+    "वापसी की पुष्टि हो गई। बताने के लिए धन्यवाद।",
+    "திருப்பி அனுப்புவது உறுதிசெய்யப்பட்டது. தகவலுக்கு நன்றி.",
+  ],
+  corrected: [
+    "The delivery address has been updated.",
+    "Delivery ka address update ho gaya.",
+    "डिलीवरी का पता बदल दिया गया है।",
+    "டெலிவரி முகவரி மாற்றப்பட்டது.",
+  ],
   pin: [
     "That PIN is invalid or outside our service area. Please send a serviceable six-digit PIN.",
     "Yeh PIN valid ya serviceable nahi hai. Sahi 6 digit PIN bhejiye.",

@@ -7,7 +7,7 @@ import {
   type Language,
 } from "./tms";
 import { opening, say } from "./copy";
-import { turn, stop, promiseTerms, type Dialog } from "./agent";
+import { turn, stop, promiseTerms, summary, type Dialog } from "./agent";
 import { followup, interval } from "./jobs";
 
 import { greeting, permitted, policy } from "./policy";
@@ -244,9 +244,14 @@ export class Desk extends DurableObject<Env> {
     return this.kv.get("stop:" + c.contact) === true;
   }
   private async start(s: Shipment, prefix = "", synthetic = false) {
+    // Fresh sandbox fixtures share one placeholder phone. Separate fictional
+    // identities while retaining cross-shipment STOP for the same named fixture.
+    const fixture = /^DLVS[A-Z0-9]{8}$/i.test(s.awb) && /^NDRS/i.test(s.ndr_id);
+    const identifier =
+      String(s.customer.phone || s.awb) +
+      (fixture ? ":" + s.customer.name?.trim().toLowerCase() : "");
     const contact = await digest(
-      this.ctx.id.toString() +
-        (synthetic ? "demo:" + s.ndr_id : String(s.customer.phone || s.awb)),
+      this.ctx.id.toString() + (synthetic ? "demo:" + s.ndr_id : identifier),
     );
     const existing = this.sql
       .exec<{ id: string }>("SELECT id FROM cases WHERE ndr=?", s.ndr_id)
@@ -268,6 +273,7 @@ export class Desk extends DurableObject<Env> {
       status: "Waiting",
       entries: [],
       fields: {},
+      collect: s.reason_code === "ADDRESS_ISSUE" ? "address" : undefined,
     };
     add(c, "event", "NDR received from TMS");
     if (this.blocked(c)) c.status = "Opted out";
@@ -329,7 +335,16 @@ export class Desk extends DurableObject<Env> {
       add(
         c,
         "agent",
-        say(c.lang, op.action === "payment-mode" ? "sent" : "done"),
+        op.action === "reattempt"
+          ? summary(c, op) + " · " + say(c.lang, "done")
+          : say(
+              c.lang,
+              op.action === "payment-mode"
+                ? "sent"
+                : op.action === "rto"
+                  ? "returned"
+                  : "corrected",
+            ),
       );
     this.save(c);
   }

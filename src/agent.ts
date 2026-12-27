@@ -18,11 +18,11 @@ export interface Dialog {
 }
 export type Reply = { text: string; outcome: Phrase; write?: Operation };
 export const stop = (s: string) =>
-  /^(?:please\s+)?stop[.!\s]*$|\bstop (?:messag|send|text|contact|bhej|all|sms)|unsubscribe|opt[ -]?out|do not (?:contact|message|text)|don't (?:contact|message|text)|(?:message|msg|sms).*(?:band karo|mat (?:bhej|kar))|(?:संदेश|मैसेज).*(?:बंद|मत भेज)|செய்தி.*(?:வேண்டாம்|நிறுத்த|அனுப்பாத)/i.test(
+  /^(?:please\s+)?stop(?:[,\s]+(?:please|pls|now))?[.!।\s]*$|^(?:बस करो|बंद करो|நிறுத்து)[.!।\s]*$|(?:dont|don’t) (?:contact|message|text)|no more (?:messages|texts)|\bstop (?:messag|send|text|contact|bhej|all|sms)|unsubscribe|opt[ -]?out|do not (?:contact|message|text)|don't (?:contact|message|text)|(?:message|msg|sms).*(?:band karo|mat (?:bhej|kar))|(?:संदेश|मैसेज).*(?:बंद|मत भेज)|செய்தி.*(?:வேண்டாம்|நிறுத்த|அனுப்பாத)/i.test(
     s.trim(),
   );
 export const promiseTerms =
-  /refund|discount|free (delivery|shipping)|छूट|रिफंड|मुफ्त|தள்ளுபடி|இலவச|பணம் திரும்ப/i;
+  /refund|discount|cashback|money back|\d+\s*%\s*off|free (delivery|shipping)|delivery (?:for )?free|muft|paise wapas|छूट|रिफंड|मुफ्त|पैसे वापस|தள்ளுபடி|இலவச|பணம் திரும்ப/i;
 export function language(s: string, current: Language): Language {
   if (/[\u0b80-\u0bff]/.test(s)) return "ta";
   if (/[\u0900-\u097f]/.test(s)) return "hi";
@@ -52,15 +52,16 @@ function validDate(d: string, now: number) {
 function parseDate(s: string, now: number) {
   const exact = s.match(/\d{4}-\d\d-\d\d/)?.[0];
   if (exact) return exact;
-  const offset = /day after(?: tomorrow)?|parso|परस|மறுநா/.test(s)
-    ? 2
-    : /tomorrow|tmrw|tmr|\bkal\b|कल|நாளை/.test(s)
-      ? 1
-      : /today|\baaj\b|आज|இன்று/.test(s)
-        ? 0
-        : /in (?:three|3) days/.test(s)
-          ? 3
-          : -1;
+  const offset =
+    /day after(?: tomorrow)?|in (?:two|2) days|parso|परस|மறுநா/.test(s)
+      ? 2
+      : /tomorrow|tomoro|tmrw|tmr|\bkal\b|कल|நாளை/.test(s)
+        ? 1
+        : /today|\baaj\b|आज|இன்று/.test(s)
+          ? 0
+          : /in (?:three|3) days/.test(s)
+            ? 3
+            : -1;
   if (offset >= 0) return dayAt(now, offset);
   const weekday = [
     "sunday",
@@ -74,15 +75,26 @@ function parseDate(s: string, now: number) {
   if (weekday >= 0)
     return dayAt(now, (weekday - new Date(dayAt(now, 0)).getUTCDay() + 7) % 7);
 }
+function multipleDays(s: string) {
+  const days = s.match(
+    /day after(?: tomorrow)?|நாளை\s+மறுநாள்|மறுநாள்|நாளை|இன்று|tomorrow|today|परसों|कल|आज|\b(?:kal|parso[n]?|aaj|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b|\d{4}-\d\d-\d\d/g,
+  );
+  return new Set(days).size > 1;
+}
 function extractAddress(raw: string, f: Fields) {
+  raw = raw.replace(/[०-९௦-௯]/g, (d) =>
+    String(d.charCodeAt(0) - (d.charCodeAt(0) >= 0x0be6 ? 0x0be6 : 0x0966)),
+  );
+
   const pin = raw.match(/\b\d{5,7}\b/)?.[0];
   if (pin) f.pincode = pin;
   const parts = raw
     .split(/\b(?:pin(?:code)?|postal code)\b|पिनकोड|பின்கோடு|\b\d{5,7}\b/i)[0]
     .replace(/[,.\s]+$/, "");
   const landmark =
-    parts.match(/(?:^|[,\s]+)(?:near(?:by)?|landmark)\s*[:\-]?\s*(.+)$/i) ??
-    parts.match(/,\s*([^,]+?)\s+(?:ke paas|के पास|அருகில்)$/i);
+    parts.match(
+      /(?:^|[,\s]+)(?:near(?:by)?|opposite|landmark(?: is)?|लैंडमार्क|அடையாளம்)\s*[:\-]?\s*(.+)$/i,
+    ) ?? parts.match(/,\s*([^,]+?)\s+(?:ke paas|के पास|அருகில்)$/i);
   if (landmark) f.landmark = landmark[1].trim();
   const line = parts
     .slice(0, landmark?.index ?? parts.length)
@@ -113,8 +125,16 @@ export async function turn(
   serves: (pin: string) => Promise<boolean>,
   now = Date.now(),
 ): Promise<Reply> {
-  const original = raw.trim().toLowerCase().replace(/[’]/g, "'");
+  const original = raw
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/[’]/g, "'");
   const s = original
+    .replace(
+      /\b(?:(?:don't|do not|dont) (?:want (?:a |to )?)?|no |never )(?:cancel(?:lation)?|return)\b|(?:cancel|return|wapas) (?:mat|nahi) (?:kar\w*|bhej\w*)|वापस मत भेज\S*|रद्द मत कर\S*/g,
+      " ",
+    )
     .replace(
       /\b(?:do not want|don't want|refuse|don't need|no|not)(?: to)?(?: pay)? (?:online|prepaid|upi|cash)(?: payment)?\b/g,
       " ",
@@ -153,7 +173,7 @@ export async function turn(
     return reply("review");
   if (
     prior &&
-    /^(?:yes|yep|yeah|ok(?:ay)?|correct|sure|confirm(?:ed)?|please do|go ahead|do it|haa?n|ji|हाँ|हां|जी|ठीक है|ஆம்|சரி)(?:[,\s]+(?:correct|please|confirm|sahi hai|kar do|ji|सही है|சரி|go ahead|that works|do it))*[.!।\s]*$/i.test(
+    /^(?:yes|yep|yeah|yup|sounds good|absolutely|confirmed please|bilkul|theek hai|thik hai|ठीक|बिल्कुल|ஒப்புக்கொள்கிறேன்|ok(?:ay)?|correct|sure|confirm(?:ed)?|please do|go ahead|do it|haa?n|ji|हाँ|हां|जी|ठीक है|ஆம்|சரி)(?:[,\s]+(?:correct|please do|please|confirmed|confirm|sahi hai|kar do|ji|haan|हाँ|हां|जी|ठीक है|सही है|कर दो|कर दीजिए|சரி|ஆம்|சரிதான்|go ahead|that works|do it|book it|proceed|that\x27s right))*[.!।\s]*$/i.test(
       original,
     )
   ) {
@@ -184,6 +204,11 @@ export async function turn(
     return propose("payment-mode", { mode: "prepaid" });
   if (/cricket|match|मैच|மேட்ச்|recommend|phone batao/.test(s))
     return reply("redirect");
+  if (multipleDays(s)) {
+    delete d.fields.date;
+    delete d.fields.slot;
+    return reply("day");
+  }
   const date = parseDate(s, now);
   const choices = [
     /morning|subah|सुबह|காலை/,
@@ -214,7 +239,7 @@ export async function turn(
               : "evening";
   const f = d.fields;
   if (
-    /address|pincode|landmark|पता|முகவரி|house |flat |plot |\b\d{5,7}\b/.test(
+    /address|pincode|landmark|पता|முகவரி|house |flat |plot |^\d{1,4}[a-z]?\s+\p{L}|[०-९௦-௯]{6}|\b\d{5,7}\b/u.test(
       s,
     ) ||
     (d.collect === "address" && !slot && !date)
@@ -231,7 +256,7 @@ export async function turn(
     }
     if (!line1) return reply("ADDRESS_ISSUE");
     if (!landmark) return reply("landmark");
-    if (!pincode) return reply("pin");
+    if (!pincode) return reply("ask_pin");
     return propose("address", { line1, landmark, city: d.city, pincode });
   }
   if (

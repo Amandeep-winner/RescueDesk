@@ -5,7 +5,11 @@ export interface Shipment {
   brand: string;
   reason_code: string;
   attempted_at: string;
-  customer: { preferred_language: Language | null; phone: string };
+  customer: {
+    name?: string;
+    preferred_language: Language | null;
+    phone: string;
+  };
   address: { city: string };
 }
 export type Mutation =
